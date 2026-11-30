@@ -25,10 +25,17 @@
 :root{color-scheme:light}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
+.split{display:flex;flex-direction:column;gap:20px}
+.col{display:flex;flex-direction:column;gap:18px;min-width:0}
+@media (min-width:960px){
+  .split{display:grid;grid-template-columns:minmax(320px,400px) minmax(0,1fr);gap:28px;align-items:start}
+  .split.main-first{grid-template-columns:minmax(0,1fr) minmax(300px,380px)}
+  .col.sticky{position:sticky;top:16px}
+}
 label.row{flex-wrap:nowrap;align-items:center}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.45 var(--body);padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
-.app{max-width:880px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top,0px)) 16px 24px;display:flex;flex-direction:column;gap:20px}
+.app{max-width:1280px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top,0px)) 16px 24px;display:flex;flex-direction:column;gap:20px}
 h1,h2,h3{margin:0;text-wrap:balance}
 h1{font:400 26px/1.1 var(--display)}
 h2{font:400 19px/1.2 var(--display)}
@@ -353,15 +360,18 @@ function viewHome(){
     : `<div class="card empty">Nothing yet. Open someone's list and tap <b>I'll get this</b>.</div>`;
   return `<main class="app">
     <div class="row between"><div><p class="muted small">${esc(S.family.name)}</p><h1>Hi, ${esc(memberName(S.user.id))}</h1></div></div>
+    <div class="split"><div class="col">
     <div class="hero">${ICON.tree}<div class="big">${dx}</div><div><h2 style="color:inherit">${dx===0?"Merry Christmas!":dx===1?"day until Christmas":"days until Christmas"}</h2><p class="small">${fmt(xm)}</p></div></div>
     ${meP && !S.wishes.some(w=>w.person_id===meP.id) ? `<div class="card pad stack" style="background:var(--gold-soft);border-color:transparent"><h3 style="color:var(--gold-ink)">Add your own wishlist</h3><p class="small" style="color:var(--gold-ink)">Your family can't see what you want yet. Add a few ideas and your sizes.</p><div><a class="btn sm" href="#person/${esc(meP.id)}">Open my list</a></div></div>`:""}
     ${houseGaps.length?`<div class="card pad row between" style="background:var(--blue-soft);border-color:transparent"><div class="grow"><h3 style="color:var(--blue)">Missing birthdays</h3><p class="small">${esc(namesJoin(houseGaps.map(p=>p.name)))}. Add them so family gets reminders.</p></div><a class="btn sm" href="#check">Review family</a></div>`:""}
     ${needSizes.length?`<div class="card pad stack" style="background:var(--berry-soft);border-color:transparent"><h3 style="color:var(--berry)">Check your kids' sizes</h3><p class="small">Family will shop by these. ${esc(namesJoin(needSizes.map(k=>k.name)))} ${needSizes.length===1?"hasn't":"haven't"} been updated in a while.</p><div class="row">${needSizes.map(k=>`<button class="btn sm berry" data-editsizes="${esc(k.id)}">Update ${esc(k.name)}</button>`).join("")}</div></div>`:""}
     <section class="stack"><div class="row between"><h2>My shopping list</h2><span class="muted small">${mine.filter(c=>c.bought).length} of ${mine.length} bought</span></div>${shopping}</section>
+    </div><div class="col">
     <section class="stack"><div class="row between"><h2>Everyone's lists</h2><button class="link" data-act="addPerson">+ Add person</button></div>
       ${householdCards()}
       <p class="muted small">Add each adult once, set their partner, then add kids from a parent's page. When someone joins, they pick their name and take over their household.</p>
     </section>
+    </div></div>
   </main>`;
 }
 
@@ -397,17 +407,19 @@ function viewPerson(id){
     <div class="row">${avatar(p,true)}<div class="grow"><h1>${esc(p.name)}</h1><p class="muted small">${esc(p.relation||"")}${p.relation&&bdt?" · ":""}${bdt?`Birthday ${fmt(bdt)} (${daysUntil(bdt)} days)`:""}</p></div>${editable?`<button class="btn quiet sm" data-editperson="${esc(p.id)}">Edit</button>`:""}</div>
     ${pars.length||kids.length||(!p.is_child&&editable)?`<div class="row">${pars.length?`<span class="muted small">Parents:</span>${pars.map(x=>`<a class="chip pine" href="#person/${esc(x.id)}" style="text-decoration:none">${esc(x.name)}</a>`).join("")}`:""}${kids.length?`<span class="muted small">Kids:</span>${kids.map(x=>`<a class="chip pine" href="#person/${esc(x.id)}" style="text-decoration:none">${esc(x.name)}</a>`).join("")}`:""}${!p.is_child&&editable?`<button class="link" data-addkid="${esc(p.id)}">+ Add kid</button>`:""}</div>`:""}
     ${!editable?`<p class="muted small">${p.is_child?`Only ${esc(namesJoin(pars.map(x=>x.name)))} can change ${esc(p.name)}'s list and sizes.`:`Only ${esc(p.name)} can change this list.`} You can still claim gifts.</p>`:""}
+    <div class="split main-first"><div class="col">
     <section class="stack"><div class="row between"><h2>${self?"My wishlist":"Wishlist"}</h2>${editable?`<button class="btn sm" data-addwish="${esc(p.id)}">+ Add idea</button>`:""}</div>
       ${self?`<p class="muted small">This is your list, so you won't see who's buying what. No peeking needed.</p>`:""}
       <div class="list">${wishHtml}</div>
       ${AMAZON_TAG?`<p class="muted small">Some store links earn us a small commission at no cost to you.</p>`:""}
-    </section>
+    </section></div><div class="col sticky">
     <section class="stack"><div class="row between"><h2>Sizes</h2>${editable?`<button class="link" data-editsizes="${esc(p.id)}">Update</button>`:""}</div>
       ${sizes.length?`<div class="sizes">${sizes.map(([k,v])=>`<div class="size"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`).join("")}</div>`:`<div class="card empty">No sizes yet.</div>`}
       ${updated?`<span class="chip ${stale?"gold":"ok"}" style="align-self:flex-start">Updated ${esc(updated.toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}))}${stale?" · may be outdated":""}</span>`:""}
     </section>
     ${p.likes?`<section class="stack"><h2>Into right now</h2><p>${esc(p.likes)}</p></section>`:""}
     <section class="stack"><h2>Mailing address</h2>${addr.text?`<div class="card pad addr">${esc(addr.text)}</div>`:`<div class="card empty">No address added.</div>`}<p class="muted small">${addr.from?`Same as ${esc(addr.from.name)}'s address. `:""}Only people in your family list can see this.</p></section>
+    </div></div>
   </main>`;
 }
 
@@ -451,15 +463,18 @@ function viewWhoAreYou(){
 
 function viewFamily(){
   return `<main class="app"><h1>Family</h1>
+    <div class="split"><div class="col sticky">
     <section class="card pad stack" style="align-items:flex-start"><h2>Invite your family</h2>
       <p class="muted small">Send them this site's link and this code. They create an account, then enter the code to join.</p>
       <div class="code" id="famCode">${esc(S.family.join_code)}</div>
-      <div class="row"><a class="btn quiet sm" href="#check">Review my household</a><button class="btn sm" data-act="copyInvite">Copy invite message</button>${S.family.created_by===S.user.id?`<button class="btn quiet sm" data-act="newCode">Make a new code</button>`:""}</div>
-      ${S.family.created_by===S.user.id?`<p class="muted small">A new code stops the old one from working. People who already joined stay in.</p>`:""}
+      <div class="row"><a class="btn quiet sm" href="#check">Review my household</a><button class="btn sm" data-act="copyInvite">Copy invite message</button>${S.family.created_by===S.user.id?`<button class="btn quiet sm" data-act="newCode">Change code</button>`:""}</div>
+      ${S.family.created_by===S.user.id?`<p class="muted small">Changing the code stops the old one from working. People who already joined stay in.</p>`:""}
     </section>
     <section class="stack"><h2>People with accounts</h2><div class="list">${S.members.map(m=>`<div class="item"><div class="avatar" style="background:${colorFor(m.user_id)}">${esc(m.display_name.charAt(0).toUpperCase())}</div><div class="grow"><h3>${esc(m.display_name)}${m.user_id===S.user.id?' <span class="chip pine">You</span>':""}</h3><span class="muted small">Joined ${esc(new Date(m.joined_at).toLocaleDateString())}</span></div></div>`).join("")}</div></section>
+    </div><div class="col">
     <section class="stack"><div class="row between"><h2>Households</h2><button class="link" data-act="addPerson">+ Add person</button></div>
       ${householdCards()}</section>
+    </div></div>
   </main>`;
 }
 
@@ -483,15 +498,16 @@ function viewDates(){
     cells += hits.length
       ? `<button class="${cls.join(" ")}" ${target?`data-go="${esc(target.href.slice(1))}"`:""} aria-label="${d}: ${esc(hits.map(h=>h.title).join(", "))}"><span>${d}</span><span class="dots">${hits.map(h=>`<i style="background:${h.color}"></i>`).join("")}</span></button>`
       : `<div class="${cls.join(" ")}"><span>${d}</span></div>`; }
-  const up=events().slice(0,6);
+  const up=events().slice(0,10);
   return `<main class="app"><div class="row between"><h1>Dates</h1><button class="btn sm" data-act="addDate">+ Add date</button></div>
-    <section class="card pad stack">
+    <div class="split"><section class="card pad stack">
       <div class="row between"><button class="btn quiet sm" data-cal="-1" aria-label="Previous month">‹</button><h2>${esc(S.calCursor.toLocaleDateString(undefined,{month:"long",year:"numeric"}))}</h2><button class="btn quiet sm" data-cal="1" aria-label="Next month">›</button></div>
       ${inMonth.length?`<div class="list">${inMonth.map(e=>`<div class="item" ${e.href?`data-go="${esc(e.href.slice(1))}" role="button" tabindex="0"`:""}><i style="width:10px;height:10px;border-radius:50%;background:${e.color};flex:none"></i><div class="grow"><h3>${esc(e.title)}</h3><span class="muted small">${esc(new Date(y,m,e.d).toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"}))}</span></div>${e.did?`<button class="link danger" data-deldate="${esc(e.did)}">Remove</button>`:""}</div>`).join("")}</div>`:`<p class="muted small">Nothing this month.</p>`}
       <div class="cal">${cells}</div>
     </section>
     <section class="stack"><h2>Coming up</h2><div class="list">${up.map(e=>`<div class="item" ${e.pid?`data-go="person/${esc(e.pid)}" role="button" tabindex="0"`:""}><i style="width:10px;height:10px;border-radius:50%;background:${e.color};flex:none"></i><div class="grow"><h3>${esc(e.title)}</h3><span class="muted small">${fmt(e.dt)}${e.sub?" · "+esc(e.sub):""}</span></div><div style="text-align:right"><b style="font:400 22px var(--display)">${e.days}</b><div class="muted" style="font-size:12px">days</div></div></div>`).join("")}</div>
     <p class="muted small">Birthdays come from each person's profile. Tap Edit on a person to add theirs.</p></section>
+    </div>
   </main>`;
 }
 
@@ -647,7 +663,12 @@ document.addEventListener("click", async e=>{
     case "addPerson": personSheet(null); break;
     case "addMe": { el.disabled=true; const {error}=await sb.rpc("add_me",{my_name:memberName(S.user.id)}); if(error){ el.disabled=false; showError(error); break; } toast("You're on the list"); await loadAll(); go("check"); break; }
     case "addDate": dateSheet(); break;
-    case "newCode": confirmSheet("Make a new family code?","The current code will stop working. Everyone who already joined stays in.","Make new code",async()=>{ const {error}=await sb.rpc("new_join_code",{fid:S.family.id}); if(error){showError(error);return;} toast("New code ready"); await loadAll(); }); break;
+    case "newCode": openSheet(`${sheetHead("Change family code")}
+        <label class="f" for="nc">New code (4 to 12 letters or numbers)<input id="nc" name="code" required minlength="4" maxlength="12" pattern="[A-Za-z0-9]{4,12}" autocapitalize="characters" value="${esc(S.family.join_code)}" style="text-transform:uppercase;letter-spacing:.12em;font:400 22px var(--display)"></label>
+        <p class="muted small">Anyone with this code and the link can see your family's names, sizes and addresses, so avoid something easy to guess like a last name or 1234.</p>
+        <p class="muted small">The old code stops working. People who already joined stay in.</p>
+        <button class="btn" type="submit">Save code</button>`,
+      async form=>{ const code=form.querySelector("#nc").value.trim().toUpperCase(); const {error}=await sb.rpc("set_join_code",{fid:S.family.id,new_code:code}); if(error){showError(error);return false;} toast("Family code changed to "+code); await loadAll(); }); break;
     case "copyInvite": {
       const msg=`Join our family gift list: ${location.origin}${location.pathname}\nCreate an account, then enter family code ${S.family.join_code}`;
       try{ await navigator.clipboard.writeText(msg); toast("Invite copied. Paste it in a text."); }
