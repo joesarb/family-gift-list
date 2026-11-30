@@ -244,11 +244,11 @@ function households(){
   const meId=me()?.id;
   const list=Object.values(groups).map(g=>({...g, mine:g.adults.some(a=>a.id===meId), name:namesJoin(g.adults.map(a=>a.name))}));
   list.forEach(g=>g.kids.sort((a,b)=>(a.birthday||"9").localeCompare(b.birthday||"9")));
-  list.sort((a,b)=>(b.mine-a.mine)||((b.kids.length>0)-(a.kids.length>0))||a.name.localeCompare(b.name));
+  list.sort((a,b)=>(b.mine-a.mine)||((b.kids.length>0)-(a.kids.length>0))||(b.adults.length-a.adults.length)||a.name.localeCompare(b.name));
   if(orphans.length) list.push({adults:[],kids:orphans,mine:false,name:"Kids without parents set",orphan:true});
   let t=0;
   list.forEach(h=>{ h.key=h.adults[0]?.id||"unlinked"; h.grown=!h.mine&&!h.orphan&&!h.kids.length;
-    h.tint=h.mine?"mine":(h.orphan||h.grown)?"waiting":"t"+(t++%4);
+    h.tint=h.mine?"mine":h.orphan?"waiting":"t"+(t++%4);
     h.label=h.orphan?h.name:h.name+"'s house";
     h.address=h.adults.map(a=>a.address).find(Boolean)||"";
     h.ann=h.adults.length>1?anniversaryOf(h.adults[0]):null; });
@@ -269,20 +269,12 @@ function personRow(p, mode, extra){
   return `<a class="row-c${p.is_child?" kid":""}" href="#person/${esc(p.id)}">${avatar(p)}<div class="grow"><div class="nm">${esc(p.name)}${age!==null?` <span class="sub" style="font-weight:400">· age ${age}</span>`:""}${isMine(p)?' <span class="chip pine">You</span>':""}</div><div class="sub">${esc(sub)}</div></div>${stale?`<span class="chip berry">Sizes old</span>`:""}</a>`;
 }
 function householdCards(){
-  const all=households();
-  const homes=all.filter(h=>h.mine||h.orphan||h.kids.length);
-  const grown=all.filter(h=>!homes.includes(h)).sort((x,y)=>(y.adults.length-x.adults.length)||x.name.localeCompare(y.name));
-  const cards=homes.map(h=>{
+  const cards=households().map(h=>{
     const meta=[h.mine?"You":"", h.kids.length?`${h.kids.length} kid${h.kids.length===1?"":"s"}`:"", h.ann?`Anniv. ${fmtDate(h.ann)}`:""].filter(Boolean).join(" · ");
     const head = h.orphan ? `<div class="hh-head"><b>${esc(h.label)}</b><span></span></div>`
       : `<a class="hh-head" href="#house/${esc(h.key)}"><b>${esc(h.label)}</b><span>${esc(meta)} ›</span></a>`;
     return `<section class="hh ${h.tint}" aria-label="${esc(h.label)}">${head}${[...h.adults,...h.kids].map(p=>personRow(p)).join("")}</section>`;
   });
-  if(grown.length){
-    const rows=grown.map(h=>{ const ann=h.adults.length>1?anniversaryOf(h.adults[0]):null;
-      return h.adults.map((a,i)=>personRow(a,"grown", i===0&&ann?`Anniv. ${fmtDate(ann)}`:"")).join(""); }).join("");
-    cards.push(`<section class="hh waiting" aria-label="Grown-ups"><div class="hh-head"><b>Grown-ups</b><span>${grown.reduce((n,h)=>n+h.adults.length,0)}</span></div>${rows}<p class="muted small" style="padding:8px 12px;margin:0;border-top:1px solid var(--line)">Adults without kids on the list. Tap a name to update their address or birthday.</p></section>`);
-  }
   return `<div class="hhgrid">${cards.join("")}</div>`;
 }
 
@@ -305,16 +297,17 @@ async function loadAll(){
   if (error) { showError(error); return; }
   if (!mem.length) { S.family=null; S.loaded=true; render(); return; }
   const fid = mem[0].family_id;
-  const [f,m,p,w,c,d] = await Promise.all([
+  const [f,m,p,w,c,d,cf] = await Promise.all([
     sb.from("families").select("*").eq("id",fid).single(),
     sb.from("members").select("*").eq("family_id",fid),
     sb.from("people").select("*").eq("family_id",fid).order("created_at"),
     sb.from("wishes").select("*").eq("family_id",fid).order("created_at"),
     sb.from("claims").select("*").eq("family_id",fid),
     sb.from("dates").select("*").eq("family_id",fid).order("on_date"),
+    sb.from("cal_feeds").select("*").eq("family_id",fid).eq("user_id",S.user.id).maybeSingle(),
   ]);
   const bad=[f,m,p,w,c,d].find(r=>r.error); if (bad) { showError(bad.error); return; }
-  S.family=f.data; S.members=m.data; S.people=p.data; S.wishes=w.data; S.claims=c.data; S.dates=d.data; S.loaded=true;
+  S.family=f.data; S.members=m.data; S.people=p.data; S.wishes=w.data; S.claims=c.data; S.dates=d.data; S.feed=cf.error?null:cf.data; S.loaded=true;
   render();
 }
 function showError(e){ console.error(e); toast(e.message || "Something went wrong. Try again."); }
@@ -388,6 +381,9 @@ function viewHome(){
     <div class="row between"><div><p class="muted small">${esc(S.family.name)}</p><h1>Hi, ${esc(memberName(S.user.id))}</h1></div></div>
     <div class="split"><div class="col">
     <div class="hero">${ICON.tree}<div class="big">${dx}</div><div><h2 style="color:inherit">${dx===0?"Merry Christmas!":dx===1?"day until Christmas":"days until Christmas"}</h2><p class="small">${fmt(xm)}</p></div></div>
+    ${(()=>{ const up=events().filter(e=>e.kind!=="xmas").slice(0,5); if(!up.length) return "";
+      return `<section class="stack" style="gap:8px"><div class="row between"><h2>Coming up</h2><a class="link small" href="#dates">All dates ›</a></div><div class="list">${up.map(e=>`<div class="item" style="padding:8px 12px" ${e.pid?`data-go="person/${esc(e.pid)}" role="button" tabindex="0"`:""}><i style="width:10px;height:10px;border-radius:50%;background:${e.color};flex:none"></i><div class="grow"><b style="font-size:15px">${esc(e.title)}</b><div class="muted small">${fmt(e.dt)}${e.sub?" · "+esc(e.sub):""}</div></div><div style="text-align:right;flex:none"><b style="font:400 20px var(--display)">${e.days===0?"Today":e.days}</b>${e.days?`<div class="muted" style="font-size:11px">days</div>`:""}</div></div>`).join("")}</div></section>`; })()}
+    ${!S.feed && !remindersDismissed() ? `<div class="card pad row between" style="gap:10px"><div class="grow"><h3>Want birthday reminders?</h3><p class="muted small">Optional. Add the family calendar to your phone and pick when you're reminded.</p></div><div class="row" style="gap:6px"><a class="btn sm" href="#settings">Set up</a><button class="btn quiet sm" data-act="dismissRem">No thanks</button></div></div>`:""}
     ${meP && !S.wishes.some(w=>w.person_id===meP.id) ? `<div class="card pad stack" style="background:var(--gold-soft);border-color:transparent"><h3 style="color:var(--gold-ink)">Add your own wishlist</h3><p class="small" style="color:var(--gold-ink)">Your family can't see what you want yet. Add a few ideas and your sizes.</p><div><a class="btn sm" href="#person/${esc(meP.id)}">Open my list</a></div></div>`:""}
     ${houseGaps.length?`<div class="card pad row between" style="background:var(--blue-soft);border-color:transparent"><div class="grow"><h3 style="color:var(--blue)">Missing birthdays</h3><p class="small">${esc(namesJoin(houseGaps.map(p=>p.name)))}. Add them so family gets reminders.</p></div><a class="btn sm" href="#check">Review family</a></div>`:""}
     ${needSizes.length?`<div class="card pad stack" style="background:var(--berry-soft);border-color:transparent"><h3 style="color:var(--berry)">Check your kids' sizes</h3><p class="small">Family will shop by these. ${esc(namesJoin(needSizes.map(k=>k.name)))} ${needSizes.length===1?"hasn't":"haven't"} been updated in a while.</p><div class="row">${needSizes.map(k=>`<button class="btn sm berry" data-editsizes="${esc(k.id)}">Update ${esc(k.name)}</button>`).join("")}</div></div>`:""}
@@ -396,7 +392,6 @@ function viewHome(){
     </div><div class="col">
     <section class="stack"><div class="row between"><h2>Everyone's lists</h2><button class="link" data-act="addPerson">+ Add person</button></div>
       ${householdCards()}
-      <p class="muted small">Add each adult once, set their partner, then add kids from a parent's page. When someone joins, they pick their name and take over their household.</p>
     </section>
     </div></div>
   </main>`;
@@ -576,12 +571,32 @@ function viewDates(){
   </main>`;
 }
 
+function remindersDismissed(){ try{ return localStorage.getItem("remDismissed")==="1"; }catch{ return false; } }
+const WINDOWS=[[0,"On the day"],[1,"1 day before"],[3,"3 days before"],[7,"1 week before"],[14,"2 weeks before"],[30,"1 month before"]];
+const feedUrl = f => `${SUPABASE_URL}/functions/v1/calendar?t=${encodeURIComponent(f.token)}`;
+function remindersSection(){
+  const f=S.feed; const win=new Set(f?f.windows:[0,7]); const hasKids=me()&&kidsOf(me()).length>0;
+  return `<form id="remForm" class="card pad stack"><h2>Birthday reminders <span class="muted small" style="font-family:var(--body)">(optional)</span></h2>
+    <p class="small">Adds every birthday and anniversary to your phone's calendar, with reminders at the times you pick. Changes here update your calendar within about 12 hours.</p>
+    <fieldset style="border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px"><legend class="small" style="font-weight:700;margin-bottom:6px">Remind me</legend>
+      ${WINDOWS.map(([n,l])=>`<label class="row small" for="rw${n}" style="min-height:36px"><input id="rw${n}" type="checkbox" name="w" value="${n}" ${win.has(n)?"checked":""} style="width:20px;height:20px"> ${l}</label>`).join("")}</fieldset>
+    ${hasKids?`<label class="row small" for="rpar" style="min-height:36px"><input id="rpar" type="checkbox" name="par" ${!f||f.parent_reminders?"checked":""} style="width:20px;height:20px"> Remind me to update my kids' sizes and wishlists a month before their birthdays</label>`:""}
+    <div class="row"><button class="btn sm" type="submit">${f?"Save reminder times":"Get my calendar link"}</button>${f?`<button type="button" class="link danger small" data-act="remOff">Turn off</button>`:""}</div>
+    ${f?`<div class="stack" style="gap:8px;border-top:1px solid var(--line);padding-top:12px">
+      <b class="small">Your calendar link</b>
+      <div class="row" style="flex-wrap:nowrap"><input id="calUrl" readonly value="${esc(feedUrl(f))}" style="flex:1;font-size:13px"><button type="button" class="btn quiet sm" data-act="copyCal">Copy</button></div>
+      <p class="small"><b>iPhone:</b> tap <a href="${esc(feedUrl(f).replace(/^https:/,"webcal:"))}">Add to iPhone Calendar</a>, then Subscribe. Make sure <b>Remove Alerts</b> is off so the reminders come through.</p>
+      <p class="small"><b>Android / Google Calendar:</b> on a computer, open Google Calendar → Other calendars → + → From URL, and paste the link. Google sets its own reminder times for subscribed calendars, under that calendar's settings.</p>
+      <p class="muted small">Keep this link to yourself. Anyone with it can see the family's names and birthdays (no addresses).</p></div>`:""}
+  </form>`;
+}
 function viewSettings(){
   const m=S.members.find(x=>x.user_id===S.user.id);
   return `<main class="app"><h1>Settings</h1>
     <form id="nameForm" class="card pad stack"><h2>Your name</h2>
       <label class="f" for="dn">Shown to family when you claim a gift<input id="dn" required maxlength="60" value="${esc(m?.display_name)}"></label>
       <div><button class="btn sm" type="submit">Save</button></div></form>
+    ${remindersSection()}
     <section class="card pad stack"><h2>Account</h2><p class="muted small">Signed in as ${esc(S.user.email)}</p><div><button class="btn quiet sm" data-act="signout">Sign out</button></div></section>
     <section class="card pad stack"><h2>Privacy</h2><p class="small">Only people who joined <b>${esc(S.family.name)}</b> with your family code can see names, sizes, birthdays and addresses. Nothing is sold or shared. Addresses are optional.</p>${AMAZON_TAG?`<p class="small">As an Amazon Associate, this site earns from qualifying purchases.</p>`:""}</section>
   </main>`;
@@ -732,6 +747,9 @@ document.addEventListener("click", async e=>{
     case "addPerson": personSheet(null); break;
     case "addMe": { el.disabled=true; const {error}=await sb.rpc("add_me",{my_name:memberName(S.user.id)}); if(error){ el.disabled=false; showError(error); break; } toast("You're on the list"); await loadAll(); go("check"); break; }
     case "addDate": dateSheet(); break;
+    case "dismissRem": try{ localStorage.setItem("remDismissed","1"); }catch{} render(); break;
+    case "copyCal": { const u=$("#calUrl").value; try{ await navigator.clipboard.writeText(u); toast("Calendar link copied"); }catch{ $("#calUrl").select(); toast("Select the link and copy it"); } break; }
+    case "remOff": confirmSheet("Turn off reminders?","Your calendar link stops working, and the family calendar disappears from your phone at its next refresh.","Turn off",async()=>{ await run(sb.from("cal_feeds").delete().eq("family_id",S.family.id).eq("user_id",S.user.id),"Reminders turned off"); }); break;
     case "newCode": openSheet(`${sheetHead("Change family code")}
         <label class="f" for="nc">New code (4 to 12 letters or numbers)<input id="nc" name="code" required minlength="4" maxlength="12" pattern="[A-Za-z0-9]{4,12}" autocapitalize="characters" value="${esc(S.family.join_code)}" style="text-transform:uppercase;letter-spacing:.12em;font:400 22px var(--display)"></label>
         <p class="muted small">Anyone with this code and the link can see your family's names, sizes and addresses, so avoid something easy to guess like a last name or 1234.</p>
@@ -750,7 +768,7 @@ document.addEventListener("change", async e=>{
   if(e.target.dataset.bought){ await run(sb.from("claims").update({bought:e.target.checked}).eq("wish_id",e.target.dataset.bought), e.target.checked?"Marked bought":"Marked not bought"); }
 });
 document.addEventListener("submit", async e=>{
-  const f=e.target; if(!["authForm","joinForm","createForm","nameForm","linkForm"].includes(f.id)) return;
+  const f=e.target; if(!["authForm","joinForm","createForm","nameForm","linkForm","remForm"].includes(f.id)) return;
   e.preventDefault(); const btn=f.querySelector('button[type="submit"]'); btn.disabled=true;
   try{
     if(f.id==="authForm"){
@@ -761,6 +779,10 @@ document.addEventListener("submit", async e=>{
     }
     if(f.id==="joinForm"){ const {error}=await sb.rpc("join_family",{code:$("#jc").value.trim(),my_name:$("#jn").value.trim()}); if(error){showError(error);return;} toast("You're in!"); await loadAll(); }
     if(f.id==="createForm"){ const {error}=await sb.rpc("create_family",{fam_name:$("#cf").value.trim(),my_name:$("#cn").value.trim()}); if(error){showError(error);return;} toast("Family created. Invite them from the Family tab."); await loadAll(); }
+    if(f.id==="remForm"){ const fd=new FormData(f); const windows=fd.getAll("w").map(Number); if(!windows.length){ toast("Pick at least one reminder time"); return; }
+      const row={family_id:S.family.id, windows, parent_reminders:f.querySelector("#rpar")?f.querySelector("#rpar").checked:true};
+      const q = S.feed ? sb.from("cal_feeds").update(row).eq("family_id",S.family.id).eq("user_id",S.user.id) : sb.from("cal_feeds").insert(row);
+      await run(q, S.feed?"Reminder times saved":"Calendar link ready. Add it to your phone below."); return; }
     if(f.id==="linkForm"){ const {error}=await sb.rpc("link_me_to",{pid:$("#lk").value}); if(error){showError(error);return;} toast("Linked. That list is yours now."); await loadAll(); }
     if(f.id==="nameForm"){ const n=$("#dn").value.trim(); await run(sb.from("members").update({display_name:n}).eq("family_id",S.family.id).eq("user_id",S.user.id),"Name saved"); }
   } finally { if(document.body.contains(btn)) btn.disabled=false; }
