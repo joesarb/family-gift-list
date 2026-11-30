@@ -335,6 +335,7 @@ function viewHome(){
   const mine = S.claims.filter(c=>c.claimed_by===S.user.id);
   const meP = me();
   const myKids = meP ? kidsOf(meP) : [];
+  const houseGaps = (()=>{ const h=myHouse(); return [...h.adults,...h.kids].filter(p=>canEdit(p) && missingFor(p).includes("birthday")); })();
   const needSizes = myKids.filter(k=>!k.sizes_updated_at || (Date.now()-new Date(k.sizes_updated_at))/864e5 > 120);
   const shopping = mine.length ? `<div class="list">${mine.map(c=>{ const w=S.wishes.find(x=>x.id===c.wish_id); const p=S.people.find(x=>x.id===c.person_id); if(!w||!p) return ""; return `<div class="item">
       <input type="checkbox" aria-label="Bought ${esc(w.title)}" data-bought="${esc(w.id)}" ${c.bought?"checked":""} style="width:22px;height:22px;flex:none">
@@ -344,6 +345,7 @@ function viewHome(){
     <div class="row between"><div><p class="muted small">${esc(S.family.name)}</p><h1>Hi, ${esc(memberName(S.user.id))}</h1></div></div>
     <div class="hero">${ICON.tree}<div class="big">${dx}</div><div><h2 style="color:inherit">${dx===0?"Merry Christmas!":dx===1?"day until Christmas":"days until Christmas"}</h2><p class="small">${fmt(xm)}</p></div></div>
     ${meP && !S.wishes.some(w=>w.person_id===meP.id) ? `<div class="card pad stack" style="background:var(--gold-soft);border-color:transparent"><h3 style="color:var(--gold-ink)">Add your own wishlist</h3><p class="small" style="color:var(--gold-ink)">Your family can't see what you want yet. Add a few ideas and your sizes.</p><div><a class="btn sm" href="#person/${esc(meP.id)}">Open my list</a></div></div>`:""}
+    ${houseGaps.length?`<div class="card pad row between" style="background:var(--blue-soft);border-color:transparent"><div class="grow"><h3 style="color:var(--blue)">Missing birthdays</h3><p class="small">${esc(namesJoin(houseGaps.map(p=>p.name)))}. Add them so family gets reminders.</p></div><a class="btn sm" href="#check">Review family</a></div>`:""}
     ${needSizes.length?`<div class="card pad stack" style="background:var(--berry-soft);border-color:transparent"><h3 style="color:var(--berry)">Check your kids' sizes</h3><p class="small">Family will shop by these. ${esc(namesJoin(needSizes.map(k=>k.name)))} ${needSizes.length===1?"hasn't":"haven't"} been updated in a while.</p><div class="row">${needSizes.map(k=>`<button class="btn sm berry" data-editsizes="${esc(k.id)}">Update ${esc(k.name)}</button>`).join("")}</div></div>`:""}
     <section class="stack"><div class="row between"><h2>My shopping list</h2><span class="muted small">${mine.filter(c=>c.bought).length} of ${mine.length} bought</span></div>${shopping}</section>
     <section class="stack"><div class="row between"><h2>Everyone's lists</h2><button class="link" data-act="addPerson">+ Add person</button></div>
@@ -399,6 +401,33 @@ function viewPerson(id){
   </main>`;
 }
 
+// household check: shown right after someone joins, and reachable from the home card
+function myHouse(){ return households().find(h=>h.mine) || {adults:[me()].filter(Boolean),kids:[]}; }
+function missingFor(p){
+  const m=[]; if(!p.birthday) m.push("birthday");
+  if(p.is_child && !Object.values(p.sizes||{}).some(v=>String(v).trim())) m.push("sizes");
+  if(!p.is_child && isMine(p) && !addressFor(p).text) m.push("address");
+  return m;
+}
+function viewCheck(){
+  const h=myHouse(); const people=[...h.adults,...h.kids];
+  const rows=people.map(p=>{
+    const miss=missingFor(p), b=parseDate(p.birthday), ed=canEdit(p);
+    const facts=[b?`Birthday ${new Date(b.y,b.m-1,b.d).toLocaleDateString(undefined,{month:"short",day:"numeric",year:b.y>1900?"numeric":undefined})}`:null, p.is_child&&!miss.includes("sizes")?"Sizes added":null].filter(Boolean).join(" · ");
+    return `<div class="row-c${p.is_child?" kid":""}">${avatar(p)}<div class="grow"><div class="nm">${esc(p.name)}${p.is_child?' <span class="sub" style="font-weight:400">· child</span>':""}</div>
+      <div class="sub">${facts?esc(facts):""}${miss.length?`${facts?" · ":""}<span style="color:var(--berry);font-weight:700">Needs ${esc(namesJoin(miss))}</span>`:""}</div></div>
+      ${ed?`<div class="row" style="gap:6px;flex-wrap:nowrap">${p.is_child?`<button class="btn quiet sm" data-editsizes="${esc(p.id)}">Sizes</button>`:""}<button class="btn ${miss.length?"":"quiet "}sm" data-editperson="${esc(p.id)}">Edit</button></div>`:`<span class="sub">Theirs to edit</span>`}</div>`;
+  }).join("");
+  return `<main class="app" style="max-width:620px">
+    <div class="stack" style="gap:4px"><p class="muted small">Welcome to ${esc(S.family.name)}</p><h1>Check your family's details</h1>
+    <p class="muted">Family will shop using these. Make sure birthdays, kids' sizes and your address are right.</p></div>
+    <section class="hh mine"><div class="hh-head"><b>${esc(h.name||"Your household")}${h.name?"'s house":""}</b><span>${people.length} ${people.length===1?"person":"people"}</span></div>${rows}</section>
+    <div class="row"><button class="link" data-addkid="${esc(me()?.id||"")}">+ Add a kid</button><span class="grow"></span></div>
+    <p class="muted small">Missing a partner? Tap Edit on your name and choose them under Partner or spouse.</p>
+    <a class="btn" href="#home">Looks good</a>
+  </main>`;
+}
+
 function viewWhoAreYou(){
   const open=adults().filter(a=>!a.self_user);
   const name=memberName(S.user.id);
@@ -415,7 +444,7 @@ function viewFamily(){
     <section class="card pad stack" style="align-items:flex-start"><h2>Invite your family</h2>
       <p class="muted small">Send them this site's link and this code. They create an account, then enter the code to join.</p>
       <div class="code" id="famCode">${esc(S.family.join_code)}</div>
-      <div class="row"><button class="btn sm" data-act="copyInvite">Copy invite message</button>${S.family.created_by===S.user.id?`<button class="btn quiet sm" data-act="newCode">Make a new code</button>`:""}</div>
+      <div class="row"><a class="btn quiet sm" href="#check">Review my household</a><button class="btn sm" data-act="copyInvite">Copy invite message</button>${S.family.created_by===S.user.id?`<button class="btn quiet sm" data-act="newCode">Make a new code</button>`:""}</div>
       ${S.family.created_by===S.user.id?`<p class="muted small">A new code stops the old one from working. People who already joined stay in.</p>`:""}
     </section>
     <section class="stack"><h2>People with accounts</h2><div class="list">${S.members.map(m=>`<div class="item"><div class="avatar" style="background:${colorFor(m.user_id)}">${esc(m.display_name.charAt(0).toUpperCase())}</div><div class="grow"><h3>${esc(m.display_name)}${m.user_id===S.user.id?' <span class="chip pine">You</span>':""}</h3><span class="muted small">Joined ${esc(new Date(m.joined_at).toLocaleDateString())}</span></div></div>`).join("")}</div></section>
@@ -574,6 +603,7 @@ function render(){
   switch(r.view){
     case "person": html=viewPerson(r.id); tab="home"; break;
     case "family": html=viewFamily(); break;
+    case "check": html=viewCheck(); tab="family"; break;
     case "dates": html=viewDates(); break;
     case "settings": html=viewSettings(); break;
     default: html=viewHome(); tab="home";
@@ -595,12 +625,12 @@ document.addEventListener("click", async e=>{
   if(d.editperson){ personSheet(S.people.find(x=>x.id===d.editperson)); return; }
   if(d.editsizes){ sizesSheet(S.people.find(x=>x.id===d.editsizes)); return; }
   if(d.addkid){ personSheet(null, d.addkid); return; }
-  if(d.linkme){ el.disabled=true; const {error}=await sb.rpc("link_me_to",{pid:d.linkme}); if(error){ el.disabled=false; showError(error); return; } toast("Welcome! That list is yours now."); await loadAll(); go("home"); return; }
+  if(d.linkme){ el.disabled=true; const {error}=await sb.rpc("link_me_to",{pid:d.linkme}); if(error){ el.disabled=false; showError(error); return; } toast("Welcome! That list is yours now."); await loadAll(); go("check"); return; }
   if(d.deldate){ e.stopPropagation(); await run(sb.from("dates").delete().eq("id",d.deldate),"Removed"); return; }
   switch(d.act){
     case "signout": await sb.auth.signOut(); S.family=null; S.loaded=false; location.hash=""; break;
     case "addPerson": personSheet(null); break;
-    case "addMe": { el.disabled=true; const {error}=await sb.rpc("add_me",{my_name:memberName(S.user.id)}); if(error){ el.disabled=false; showError(error); break; } toast("You're on the list"); await loadAll(); go("home"); break; }
+    case "addMe": { el.disabled=true; const {error}=await sb.rpc("add_me",{my_name:memberName(S.user.id)}); if(error){ el.disabled=false; showError(error); break; } toast("You're on the list"); await loadAll(); go("check"); break; }
     case "addDate": dateSheet(); break;
     case "newCode": confirmSheet("Make a new family code?","The current code will stop working. Everyone who already joined stays in.","Make new code",async()=>{ const {error}=await sb.rpc("new_join_code",{fid:S.family.id}); if(error){showError(error);return;} toast("New code ready"); await loadAll(); }); break;
     case "copyInvite": {
