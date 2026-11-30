@@ -194,6 +194,8 @@ function canEdit(p){
 }
 // partner link can be set from either side
 const partnerOf = p => p.partner ? byId(p.partner) : S.people.find(x=>x.partner===p.id && !x.is_child);
+const anniversaryOf = p => p.anniversary || partnerOf(p)?.anniversary || null;
+const fmtDate = (d,withYear) => { const b=parseDate(d); return b ? new Date(b.y,b.m-1,b.d).toLocaleDateString(undefined,{month:"short",day:"numeric",year:withYear&&b.y>1900?"numeric":undefined}) : ""; };
 function addressFor(p){
   if(p.address) return {text:p.address, from:null};
   const cands = p.is_child ? parentsOf(p).flatMap(x=>[x,partnerOf(x)]) : [partnerOf(p)];
@@ -219,30 +221,35 @@ function households(){
   return list;
 }
 function ageOf(p){ const b=parseDate(p.birthday); if(!b||b.y<1900) return null; let a=TODAY.getFullYear()-b.y; if(TODAY<new Date(TODAY.getFullYear(),b.m-1,b.d)) a--; return a; }
-function personRow(p){
+function personRow(p, mode, extra){
   const ws=S.wishes.filter(w=>w.person_id===p.id);
   const open=ws.filter(w=>!claimFor(w.id)).length;
   const stale = p.is_child && parentsOf(p).some(x=>x.self_user===S.user.id) && (!p.sizes_updated_at || (Date.now()-new Date(p.sizes_updated_at))/864e5>120);
   const age=p.is_child?ageOf(p):null;
-  const sub = isMine(p) ? `${ws.length} idea${ws.length===1?"":"s"} on your list`
+  const city = (()=>{ const a=addressFor(p).text; return a ? a.split("\n").slice(-1)[0] : ""; })();
+  const sub = mode==="grown" ? [city||"No address yet", !p.self_user?"hasn't joined":"", extra||""].filter(Boolean).join(" · ")
+    : isMine(p) ? `${ws.length} idea${ws.length===1?"":"s"} on your list`
     : !ws.length ? (!p.is_child&&!p.self_user ? "Hasn't joined yet" : "No ideas yet")
     : open ? `${open} of ${ws.length} still open` : "All ideas taken";
   return `<a class="row-c${p.is_child?" kid":""}" href="#person/${esc(p.id)}">${avatar(p)}<div class="grow"><div class="nm">${esc(p.name)}${age!==null?` <span class="sub" style="font-weight:400">· age ${age}</span>`:""}${isMine(p)?' <span class="chip pine">You</span>':""}</div><div class="sub">${esc(sub)}</div></div>${stale?`<span class="chip berry">Sizes old</span>`:""}</a>`;
 }
 function householdCards(){
   const all=households();
-  const homes=all.filter(h=>h.mine||h.orphan||h.kids.length||h.adults.length>1);
-  const waiting=all.filter(h=>!homes.includes(h)).flatMap(h=>h.adults);
+  const homes=all.filter(h=>h.mine||h.orphan||h.kids.length);
+  const grown=all.filter(h=>!homes.includes(h)).sort((x,y)=>(y.adults.length-x.adults.length)||x.name.localeCompare(y.name));
   let t=0;
   const cards=homes.map(h=>{
-    const town=h.adults.map(a=>a.address).find(Boolean);
-    const city=town?town.split("\n").slice(-1)[0]:"";
     const tint=h.mine?"mine":h.orphan?"waiting":"t"+(t++%4);
     const label=h.orphan?h.name:h.name+"'s house";
-    const count=h.kids.length?`${h.kids.length} kid${h.kids.length===1?"":"s"}`:"";
-    return `<section class="hh ${tint}" aria-label="${esc(label)}"><div class="hh-head"><b>${esc(label)}</b><span>${h.mine?"You":esc([count,city].filter(Boolean).join(" · "))}</span></div>${[...h.adults,...h.kids].map(personRow).join("")}</section>`;
+    const ann=h.adults.length>1?anniversaryOf(h.adults[0]):null;
+    const meta=[h.kids.length?`${h.kids.length} kid${h.kids.length===1?"":"s"}`:"", ann?`Anniv. ${fmtDate(ann)}`:""].filter(Boolean).join(" · ");
+    return `<section class="hh ${tint}" aria-label="${esc(label)}"><div class="hh-head"><b>${esc(label)}</b><span>${h.mine?esc(["You",ann?`Anniv. ${fmtDate(ann)}`:""].filter(Boolean).join(" · ")):esc(meta)}</span></div>${[...h.adults,...h.kids].map(p=>personRow(p)).join("")}</section>`;
   });
-  if(waiting.length) cards.push(`<section class="hh waiting" aria-label="Not set up yet"><div class="hh-head"><b>Not set up yet</b><span>${waiting.length}</span></div>${waiting.map(personRow).join("")}<p class="muted small" style="padding:8px 12px;margin:0;border-top:1px solid var(--line)">They'll get their own household card once they join and add a partner or kids.</p></section>`);
+  if(grown.length){
+    const rows=grown.map(h=>{ const ann=h.adults.length>1?anniversaryOf(h.adults[0]):null;
+      return h.adults.map((a,i)=>personRow(a,"grown", i===0&&ann?`Anniv. ${fmtDate(ann)}`:"")).join(""); }).join("");
+    cards.push(`<section class="hh waiting" aria-label="Grown-ups"><div class="hh-head"><b>Grown-ups</b><span>${grown.reduce((n,h)=>n+h.adults.length,0)}</span></div>${rows}<p class="muted small" style="padding:8px 12px;margin:0;border-top:1px solid var(--line)">Adults without kids on the list. Tap a name to update their address or birthday.</p></section>`);
+  }
   return `<div class="hhgrid">${cards.join("")}</div>`;
 }
 
@@ -251,6 +258,9 @@ const namesJoin = arr => arr.length<=1 ? (arr[0]||"") : arr.slice(0,-1).join(", 
 function events(){
   const ev=[];
   S.people.forEach(p=>{ const b=parseDate(p.birthday); if(!b) return; const dt=nextOccur(b.m,b.d); ev.push({kind:"bday",dt,days:daysUntil(dt),title:`${p.name}'s birthday`,sub:b.y>1900?`Turns ${dt.getFullYear()-b.y}`:"",pid:p.id,color:colorFor(p.id)}); });
+  const seenCouple=new Set();
+  S.people.filter(p=>!p.is_child && p.anniversary).forEach(p=>{ const q=partnerOf(p); const key=[p.id,q?.id].sort().join(); if(seenCouple.has(key)) return; seenCouple.add(key);
+    const b=parseDate(p.anniversary); const dt=nextOccur(b.m,b.d); ev.push({kind:"anniversary",dt,days:daysUntil(dt),title:`${p.name}${q?" & "+q.name:""}'s anniversary`,sub:b.y>1900?`${ordinal(dt.getFullYear()-b.y)} anniversary`:"",pid:p.id,color:"#B3263E"}); });
   S.dates.forEach(x=>{ const b=parseDate(x.on_date); const dt=nextOccur(b.m,b.d); ev.push({kind:x.kind,dt,days:daysUntil(dt),title:x.title,sub:x.kind==="anniversary"&&b.y>1900?`${ordinal(dt.getFullYear()-b.y)} anniversary`:"",did:x.id,color:"#B3263E"}); });
   const xm=nextOccur(12,25); ev.push({kind:"xmas",dt:xm,days:daysUntil(xm),title:"Christmas",sub:"",color:"#B3263E"});
   return ev.sort((a,b)=>a.days-b.days);
@@ -458,6 +468,9 @@ function viewDates(){
   const y=S.calCursor.getFullYear(), m=S.calCursor.getMonth();
   const inMonth=[];
   S.people.forEach(p=>{const b=parseDate(p.birthday); if(b&&b.m===m+1) inMonth.push({d:b.d,title:`${p.name}'s birthday`,href:`#person/${p.id}`,color:colorFor(p.id)});});
+  const seenC=new Set();
+  S.people.filter(p=>!p.is_child&&p.anniversary).forEach(p=>{ const q=partnerOf(p); const key=[p.id,q?.id].sort().join(); if(seenC.has(key)) return; seenC.add(key);
+    const b=parseDate(p.anniversary); if(b.m===m+1) inMonth.push({d:b.d,title:`${p.name}${q?" & "+q.name:""}'s anniversary`,href:`#person/${p.id}`,color:"#B3263E"}); });
   S.dates.forEach(x=>{const b=parseDate(x.on_date); if(b.m===m+1) inMonth.push({d:b.d,title:x.title,did:x.id,color:"#B3263E"});});
   if(m===11) inMonth.push({d:25,title:"Christmas",xmas:true,color:"#B3263E"});
   inMonth.sort((a,b)=>a.d-b.d);
@@ -518,6 +531,7 @@ function personSheet(p, presetParent){
       ${parentChoices.length?parentChoices.map(a=>`<label class="row small" for="pp-${esc(a.id)}" style="min-height:36px"><input id="pp-${esc(a.id)}" type="checkbox" name="par" value="${esc(a.id)}" style="width:20px;height:20px" ${(p.parents||[]).includes(a.id)?"checked":""}> ${esc(a.name)}</label>`).join(""):`<p class="muted small">Add the parents first, then add the kid.</p>`}
     </fieldset>
     <label class="f" for="ppt" id="partBox" ${p.is_child?"hidden":""}>Partner or spouse<select id="ppt" name="partner"><option value="">None</option>${parentChoices.filter(a=>!partnerOf(a)||partnerOf(a).id===p.id).map(a=>`<option value="${esc(a.id)}" ${p.id&&partnerOf(p)?.id===a.id?"selected":""}>${esc(a.name)}</option>`).join("")}</select><span class="muted" style="font-weight:400">Partners share a household card and an address.</span></label>
+    <label class="f" for="pan" id="annBox" ${p.is_child?"hidden":""}>Anniversary (optional)<input id="pan" name="anniversary" type="date" value="${esc(p.id?anniversaryOf(p)||"":"")}"><span class="muted" style="font-weight:400">For couples. Shows on your household and the calendar.</span></label>
     <div class="grid2"><label class="f" for="pr">Relation<input id="pr" name="relation" maxlength="40" placeholder="Son, Grandma…" value="${esc(p.relation)}"></label>
     <label class="f" for="pb">Birthday<input id="pb" name="birthday" type="date" value="${esc(p.birthday||"")}"></label></div>
     <label class="f" for="pl">Into right now<textarea id="pl" name="likes" maxlength="500" placeholder="Favorite colors, characters, hobbies">${esc(p.likes)}</textarea></label>
@@ -533,12 +547,13 @@ function personSheet(p, presetParent){
     // store the link on this person; clear a reverse link pointing here if it changed
     const oldPartner = isNew ? null : partnerOf(p);
     row.partner = newPartner || null;
+    row.anniversary = (!kid && newPartner) ? (fd.get("anniversary")||null) : null;
     if(!isNew && oldPartner && oldPartner.partner===p.id && oldPartner.id!==newPartner && canEdit(oldPartner)) await sb.from("people").update({partner:null}).eq("id",oldPartner.id);
     if(isNew){ const keys=kid?KID_SIZES:ADULT_SIZES; row.sizes=Object.fromEntries(keys.map(k=>[k,""])); row.family_id=S.family.id; row.managers=[S.user.id];
       const {data,error}=await sb.from("people").insert(row).select().single(); if(error){showError(error);return false;} toast(`${row.name} added`); await loadAll(); go("person/"+data.id); return; }
     return run(sb.from("people").update(row).eq("id",p.id),"Saved");
   });
-  f.querySelector("#pk")?.addEventListener("change",e=>{ f.querySelector("#parBox").hidden=!e.target.checked; f.querySelector("#addrBox").hidden=e.target.checked; f.querySelector("#partBox").hidden=e.target.checked; });
+  f.querySelector("#pk")?.addEventListener("change",e=>{ f.querySelector("#parBox").hidden=!e.target.checked; f.querySelector("#addrBox").hidden=e.target.checked; f.querySelector("#partBox").hidden=e.target.checked; f.querySelector("#annBox").hidden=e.target.checked; });
   f.querySelector("[data-delperson]")?.addEventListener("click",()=>confirmSheet(`Remove ${esc(p.name)}?`,"Their wishlist and sizes will be deleted for everyone.","Remove",async()=>{ const ok=await run(sb.from("people").delete().eq("id",p.id),"Removed"); if(ok){ document.querySelectorAll(".modal").forEach(m=>m.remove()); go("home"); } }));
 }
 
