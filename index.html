@@ -25,6 +25,7 @@
 :root{color-scheme:light}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
+a{color:var(--pine)}
 .split{display:flex;flex-direction:column;gap:20px}
 .col{display:flex;flex-direction:column;gap:18px;min-width:0}
 @media (min-width:960px){
@@ -136,6 +137,17 @@ button.item:hover,a.item:hover{background:var(--sunk)}
 .row-c .nm{font-weight:700;font-size:15px}
 .row-c .sub{font-size:12.5px;color:var(--muted)}
 .row-c.kid{padding-left:22px}
+a.hh-head{text-decoration:none}
+a.hh-head:hover{filter:brightness(.97)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
+.tile{display:flex;flex-direction:column;gap:6px;padding:10px 12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;color:var(--ink);text-decoration:none}
+.tile:hover{border-color:var(--pine)}
+.tile .nm{font-weight:700}.tile .sub,.hh .sub{font-size:12.5px;color:var(--muted)}
+.wishgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px}
+.wishgrid .wish{background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.sizechips{display:flex;flex-wrap:wrap;gap:6px}
+.sizechips span{background:var(--sunk);border-radius:8px;padding:4px 9px;font-size:13.5px}
+.sizechips b{font-weight:700;color:var(--muted);font-size:12px;margin-right:4px}
 .loading{padding:60px 16px;text-align:center;color:var(--muted)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -182,6 +194,15 @@ function buyUrl(u){
   if (AMAZON_TAG && /(^|\.)amazon\.com$/i.test(x.hostname)) x.searchParams.set("tag", AMAZON_TAG);
   return x.href;
 }
+function amazonInfo(raw){
+  const x=safeUrl(raw); if(!x || !/(^|\.)amazon\.com$/i.test(x.hostname)) return null;
+  const parts=x.pathname.split("/").filter(Boolean);
+  const i=parts.findIndex(s=>s==="dp"||s==="d"); const gp=parts.indexOf("product");
+  const asin=(i>=0?parts[i+1]:gp>=0?parts[gp+1]:"")||"";
+  const slug=i>0&&parts[i-1]!=="gp"?parts[i-1]:"";
+  const title=slug?decodeURIComponent(slug).replace(/[-_]+/g," ").replace(/\s+/g," ").trim():"";
+  return {asin:/^[A-Z0-9]{10}$/i.test(asin)?asin.toUpperCase():"", title, clean:/^[A-Z0-9]{10}$/i.test(asin)?`https://www.amazon.com/dp/${asin.toUpperCase()}`:raw};
+}
 const isAmazon = u => { const x=safeUrl(u); return !!x && /(^|\.)(amazon\.com|amzn\.to|a\.co)$/i.test(x.hostname); };
 const amazonSearch = q => "https://www.amazon.com/s?k="+encodeURIComponent(q)+(AMAZON_TAG?"&tag="+encodeURIComponent(AMAZON_TAG):"");
 const shopName = u => { const x=safeUrl(u); return x ? x.hostname.replace(/^www\./,"") : ""; };
@@ -225,8 +246,15 @@ function households(){
   list.forEach(g=>g.kids.sort((a,b)=>(a.birthday||"9").localeCompare(b.birthday||"9")));
   list.sort((a,b)=>(b.mine-a.mine)||((b.kids.length>0)-(a.kids.length>0))||a.name.localeCompare(b.name));
   if(orphans.length) list.push({adults:[],kids:orphans,mine:false,name:"Kids without parents set",orphan:true});
+  let t=0;
+  list.forEach(h=>{ h.key=h.adults[0]?.id||"unlinked"; h.grown=!h.mine&&!h.orphan&&!h.kids.length;
+    h.tint=h.mine?"mine":(h.orphan||h.grown)?"waiting":"t"+(t++%4);
+    h.label=h.orphan?h.name:h.name+"'s house";
+    h.address=h.adults.map(a=>a.address).find(Boolean)||"";
+    h.ann=h.adults.length>1?anniversaryOf(h.adults[0]):null; });
   return list;
 }
+const houseOf = p => households().find(h=>h.adults.includes(p)||h.kids.includes(p));
 function ageOf(p){ const b=parseDate(p.birthday); if(!b||b.y<1900) return null; let a=TODAY.getFullYear()-b.y; if(TODAY<new Date(TODAY.getFullYear(),b.m-1,b.d)) a--; return a; }
 function personRow(p, mode, extra){
   const ws=S.wishes.filter(w=>w.person_id===p.id);
@@ -244,13 +272,11 @@ function householdCards(){
   const all=households();
   const homes=all.filter(h=>h.mine||h.orphan||h.kids.length);
   const grown=all.filter(h=>!homes.includes(h)).sort((x,y)=>(y.adults.length-x.adults.length)||x.name.localeCompare(y.name));
-  let t=0;
   const cards=homes.map(h=>{
-    const tint=h.mine?"mine":h.orphan?"waiting":"t"+(t++%4);
-    const label=h.orphan?h.name:h.name+"'s house";
-    const ann=h.adults.length>1?anniversaryOf(h.adults[0]):null;
-    const meta=[h.kids.length?`${h.kids.length} kid${h.kids.length===1?"":"s"}`:"", ann?`Anniv. ${fmtDate(ann)}`:""].filter(Boolean).join(" · ");
-    return `<section class="hh ${tint}" aria-label="${esc(label)}"><div class="hh-head"><b>${esc(label)}</b><span>${h.mine?esc(["You",ann?`Anniv. ${fmtDate(ann)}`:""].filter(Boolean).join(" · ")):esc(meta)}</span></div>${[...h.adults,...h.kids].map(p=>personRow(p)).join("")}</section>`;
+    const meta=[h.mine?"You":"", h.kids.length?`${h.kids.length} kid${h.kids.length===1?"":"s"}`:"", h.ann?`Anniv. ${fmtDate(h.ann)}`:""].filter(Boolean).join(" · ");
+    const head = h.orphan ? `<div class="hh-head"><b>${esc(h.label)}</b><span></span></div>`
+      : `<a class="hh-head" href="#house/${esc(h.key)}"><b>${esc(h.label)}</b><span>${esc(meta)} ›</span></a>`;
+    return `<section class="hh ${h.tint}" aria-label="${esc(h.label)}">${head}${[...h.adults,...h.kids].map(p=>personRow(p)).join("")}</section>`;
   });
   if(grown.length){
     const rows=grown.map(h=>{ const ann=h.adults.length>1?anniversaryOf(h.adults[0]):null;
@@ -366,6 +392,7 @@ function viewHome(){
     ${houseGaps.length?`<div class="card pad row between" style="background:var(--blue-soft);border-color:transparent"><div class="grow"><h3 style="color:var(--blue)">Missing birthdays</h3><p class="small">${esc(namesJoin(houseGaps.map(p=>p.name)))}. Add them so family gets reminders.</p></div><a class="btn sm" href="#check">Review family</a></div>`:""}
     ${needSizes.length?`<div class="card pad stack" style="background:var(--berry-soft);border-color:transparent"><h3 style="color:var(--berry)">Check your kids' sizes</h3><p class="small">Family will shop by these. ${esc(namesJoin(needSizes.map(k=>k.name)))} ${needSizes.length===1?"hasn't":"haven't"} been updated in a while.</p><div class="row">${needSizes.map(k=>`<button class="btn sm berry" data-editsizes="${esc(k.id)}">Update ${esc(k.name)}</button>`).join("")}</div></div>`:""}
     <section class="stack"><div class="row between"><h2>My shopping list</h2><span class="muted small">${mine.filter(c=>c.bought).length} of ${mine.length} bought</span></div>${shopping}</section>
+      ${AMAZON_TAG?`<p class="muted small">As an Amazon Associate, this site earns from qualifying purchases.</p>`:""}
     </div><div class="col">
     <section class="stack"><div class="row between"><h2>Everyone's lists</h2><button class="link" data-act="addPerson">+ Add person</button></div>
       ${householdCards()}
@@ -402,25 +429,63 @@ function viewPerson(id){
         <span class="grow"></span>${editable?`<button class="link" data-editwish="${esc(w.id)}">Edit</button>`:""}</div>
     </div>`; }).join("")
     : `<div class="empty">${self?"No ideas yet. Add a few so your family knows what you'd like.":`No ideas yet for ${esc(p.name)}.`}</div>`;
+  const house=houseOf(p); const partner=!p.is_child?partnerOf(p):null; const age=ageOf(p);
+  const chipLinks=(label,arr)=>arr.length?`<span class="muted small">${label}</span>${arr.map(x=>`<a class="chip pine" href="#person/${esc(x.id)}" style="text-decoration:none">${esc(x.name)}</a>`).join("")}`:"";
+  const metaLine=[p.is_child&&age!==null?`Age ${age}`:"", bdt?`Birthday ${fmt(bdt)} (${daysUntil(bdt)} days)`:"No birthday yet", p.relation||""].filter(Boolean).join(" · ");
+  return `<main class="app">
+    <a class="link" href="${house&&!house.orphan?`#house/${esc(house.key)}`:"#home"}">‹ ${esc(house&&!house.orphan?house.label:"All lists")}</a>
+    <div class="row" style="align-items:flex-start;gap:14px">${avatar(p,true)}
+      <div class="grow stack" style="gap:6px"><h1>${esc(p.name)}</h1><p class="muted small">${esc(metaLine)}</p>
+        <div class="row" style="gap:6px">${partner?chipLinks("Partner",[partner]):""}${chipLinks("Parents",pars)}${chipLinks("Kids",kids)}${!p.is_child&&editable?`<button class="link small" data-addkid="${esc(p.id)}">+ Add kid</button>`:""}</div></div>
+      ${editable?`<button class="btn quiet sm" data-editperson="${esc(p.id)}">Edit</button>`:""}</div>
+    ${p.is_child||sizes.length?`<div class="card pad row" style="gap:10px;padding:10px 14px"><b class="small">Sizes</b>${sizes.length?`<div class="sizechips grow">${sizes.map(([k,v])=>`<span><b>${esc(k)}</b>${esc(v)}</span>`).join("")}</div>`:`<span class="muted small grow">None yet</span>`}
+      ${updated&&stale?`<span class="chip gold">Updated ${esc(updated.toLocaleDateString(undefined,{month:"short",year:"numeric"}))}</span>`:""}${editable?`<button class="link small" data-editsizes="${esc(p.id)}">Update</button>`:""}</div>`
+      : editable?`<button class="link small" data-editsizes="${esc(p.id)}" style="align-self:flex-start">+ Add sizes</button>`:""}
+    ${p.likes?`<p><b class="small">Into right now:</b> ${esc(p.likes)}</p>`:""}
+    ${!editable?`<p class="muted small">${p.is_child?`Only ${esc(namesJoin(pars.map(x=>x.name)))} can change ${esc(p.name)}'s list and sizes.`:`Only ${esc(p.name)} can change this list.`} You can still claim gifts.</p>`:""}
+    <section class="stack"><div class="row between"><h2>${self?"My wishlist":"Wishlist"}</h2>${editable?`<button class="btn sm" data-addwish="${esc(p.id)}">+ Add idea</button>`:""}</div>
+      ${self?`<p class="muted small">This is your list, so you won't see who's buying what.</p>`:""}
+      ${ws.length?`<div class="wishgrid">${wishHtml}</div>`:`<div class="card">${wishHtml}</div>`}
+    </section>
+    ${house&&!house.orphan?`<p class="muted small">Mailing address is on <a href="#house/${esc(house.key)}">${esc(house.label)}</a>.</p>`:""}
+  </main>`;
+}
+
+function viewHouse(key){
+  const h=households().find(x=>x.key===key);
+  if(!h) return `<main class="app"><p>That household isn't on the list anymore.</p><a class="link" href="#home">Back to gifts</a></main>`;
+  const editable=h.adults.some(canEdit);
+  const tile=p=>{
+    const ws=S.wishes.filter(w=>w.person_id===p.id), open=ws.filter(w=>!claimFor(w.id)).length;
+    const b=parseDate(p.birthday), age=ageOf(p);
+    const sizes=Object.entries(p.sizes||{}).filter(([k,v])=>String(v).trim());
+    const line1=[p.is_child&&age!==null?`Age ${age}`:"", b?`Birthday ${fmtDate(p.birthday)}`:"No birthday yet"].filter(Boolean).join(" · ");
+    const line2=isMine(p)?`${ws.length} idea${ws.length===1?"":"s"} on your list`:!ws.length?"No gift ideas yet":open?`${open} of ${ws.length} ideas open`:"All ideas taken";
+    return `<a class="tile" href="#person/${esc(p.id)}"><div class="row" style="gap:10px;flex-wrap:nowrap">${avatar(p)}<div class="grow"><div class="nm">${esc(p.name)}${isMine(p)?' <span class="chip pine">You</span>':""}</div><div class="sub">${esc(line1)}</div></div><span class="muted" aria-hidden="true">›</span></div>
+      <div class="sub">${esc(line2)}${p.is_child?` · ${sizes.length?`${sizes.length} size${sizes.length===1?"":"s"} saved`:"No sizes yet"}`:""}${!p.is_child&&!p.self_user?" · hasn't joined":""}</div></a>`;
+  };
   return `<main class="app">
     <a class="link" href="#home">‹ All lists</a>
-    <div class="row">${avatar(p,true)}<div class="grow"><h1>${esc(p.name)}</h1><p class="muted small">${esc(p.relation||"")}${p.relation&&bdt?" · ":""}${bdt?`Birthday ${fmt(bdt)} (${daysUntil(bdt)} days)`:""}</p></div>${editable?`<button class="btn quiet sm" data-editperson="${esc(p.id)}">Edit</button>`:""}</div>
-    ${pars.length||kids.length||(!p.is_child&&editable)?`<div class="row">${pars.length?`<span class="muted small">Parents:</span>${pars.map(x=>`<a class="chip pine" href="#person/${esc(x.id)}" style="text-decoration:none">${esc(x.name)}</a>`).join("")}`:""}${kids.length?`<span class="muted small">Kids:</span>${kids.map(x=>`<a class="chip pine" href="#person/${esc(x.id)}" style="text-decoration:none">${esc(x.name)}</a>`).join("")}`:""}${!p.is_child&&editable?`<button class="link" data-addkid="${esc(p.id)}">+ Add kid</button>`:""}</div>`:""}
-    ${!editable?`<p class="muted small">${p.is_child?`Only ${esc(namesJoin(pars.map(x=>x.name)))} can change ${esc(p.name)}'s list and sizes.`:`Only ${esc(p.name)} can change this list.`} You can still claim gifts.</p>`:""}
-    <div class="split main-first"><div class="col">
-    <section class="stack"><div class="row between"><h2>${self?"My wishlist":"Wishlist"}</h2>${editable?`<button class="btn sm" data-addwish="${esc(p.id)}">+ Add idea</button>`:""}</div>
-      ${self?`<p class="muted small">This is your list, so you won't see who's buying what. No peeking needed.</p>`:""}
-      <div class="list">${wishHtml}</div>
-      ${AMAZON_TAG?`<p class="muted small">Some store links earn us a small commission at no cost to you.</p>`:""}
-    </section></div><div class="col sticky">
-    <section class="stack"><div class="row between"><h2>Sizes</h2>${editable?`<button class="link" data-editsizes="${esc(p.id)}">Update</button>`:""}</div>
-      ${sizes.length?`<div class="sizes">${sizes.map(([k,v])=>`<div class="size"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`).join("")}</div>`:`<div class="card empty">No sizes yet.</div>`}
-      ${updated?`<span class="chip ${stale?"gold":"ok"}" style="align-self:flex-start">Updated ${esc(updated.toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}))}${stale?" · may be outdated":""}</span>`:""}
+    <section class="hh ${h.tint}" style="border-radius:16px"><div class="hh-head" style="padding:14px 16px"><b style="font-size:24px">${esc(h.label)}</b><span>${esc([h.kids.length?`${h.kids.length} kid${h.kids.length===1?"":"s"}`:"", h.ann?`Anniversary ${fmtDate(h.ann,true)}`:""].filter(Boolean).join(" · "))}</span></div>
+      <div class="split" style="padding:14px 16px">
+        <div class="col" style="gap:8px"><div class="row between"><h3>Mailing address</h3>${editable?`<button class="link" data-editaddr="${esc(h.key)}">${h.address?"Edit":"Add"}</button>`:""}</div>
+          ${h.address?`<p class="addr">${esc(h.address)}</p>`:`<p class="muted">No address yet.</p>`}
+          <p class="sub">Shared by everyone in this household. Only your family list can see it.</p></div>
+        <div class="col" style="gap:10px"><div class="row between"><h3>People</h3>${editable&&!h.orphan?`<button class="link" data-addkid="${esc(h.adults.find(canEdit)?.id||"")}">+ Add kid</button>`:""}</div>
+          <div class="tiles">${[...h.adults,...h.kids].map(tile).join("")}</div></div>
+      </div>
     </section>
-    ${p.likes?`<section class="stack"><h2>Into right now</h2><p>${esc(p.likes)}</p></section>`:""}
-    <section class="stack"><h2>Mailing address</h2>${addr.text?`<div class="card pad addr">${esc(addr.text)}</div>`:`<div class="card empty">No address added.</div>`}<p class="muted small">${addr.from?`Same as ${esc(addr.from.name)}'s address. `:""}Only people in your family list can see this.</p></section>
-    </div></div>
+    ${!editable?`<p class="muted small">Only people in this household can change its address and details.</p>`:""}
   </main>`;
+}
+function addressSheet(h){
+  openSheet(`${sheetHead(esc(h.label)+" address")}
+    <label class="f" for="ha">Mailing address<textarea id="ha" name="address" maxlength="300" placeholder="Street&#10;City, State ZIP">${esc(h.address)}</textarea></label>
+    <p class="muted small">Everyone in the household uses this address.</p>
+    <button class="btn" type="submit">Save address</button>`,
+  async form=>{ const a=form.querySelector("#ha").value.trim(); const ed=h.adults.filter(canEdit); if(!ed.length){ toast("Only this household can change it"); return false; }
+    for(const x of ed){ const {error}=await sb.from("people").update({address:a}).eq("id",x.id); if(error){ showError(error); return false; } }
+    toast("Address saved"); await loadAll(); });
 }
 
 // household check: shown right after someone joins, and reachable from the home card
@@ -518,7 +583,7 @@ function viewSettings(){
       <label class="f" for="dn">Shown to family when you claim a gift<input id="dn" required maxlength="60" value="${esc(m?.display_name)}"></label>
       <div><button class="btn sm" type="submit">Save</button></div></form>
     <section class="card pad stack"><h2>Account</h2><p class="muted small">Signed in as ${esc(S.user.email)}</p><div><button class="btn quiet sm" data-act="signout">Sign out</button></div></section>
-    <section class="card pad stack"><h2>Privacy</h2><p class="small">Only people who joined <b>${esc(S.family.name)}</b> with your family code can see names, sizes, birthdays and addresses. Nothing is sold or shared. Addresses are optional.</p></section>
+    <section class="card pad stack"><h2>Privacy</h2><p class="small">Only people who joined <b>${esc(S.family.name)}</b> with your family code can see names, sizes, birthdays and addresses. Nothing is sold or shared. Addresses are optional.</p>${AMAZON_TAG?`<p class="small">As an Amazon Associate, this site earns from qualifying purchases.</p>`:""}</section>
   </main>`;
 }
 
@@ -588,24 +653,26 @@ function wishSheet(pid, w){
   const isNew=!w; w=w||{title:"",url:"",price:"",note:"",top_pick:false};
   const p=S.people.find(x=>x.id===pid);
   const f=openSheet(`${sheetHead(isNew?"Gift idea for "+esc(p.name):"Edit gift idea")}
-    <label class="f" for="wt">What is it?<input id="wt" name="title" required maxlength="160" value="${esc(w.title)}" placeholder="LEGO dinosaur set"></label>
+    <label class="f" for="wt">What is it?<input id="wt" name="title" required maxlength="160" placeholder="Type it, or paste an Amazon link below" value="${esc(w.title)}"></label>
     <div class="amzbox"><b>Find the exact item</b><span class="small">Search Amazon, open the one you want, tap Share then Copy Link, and paste it below.</span>
       <a class="btn amz" id="amzGo" href="${esc(amazonSearch(w.title||""))}" target="_blank" rel="noopener sponsored">Search Amazon</a></div>
     <label class="f" for="wu">Link (optional)<span class="row" style="flex-wrap:nowrap"><input id="wu" name="url" type="url" maxlength="2000" value="${esc(w.url)}" placeholder="Paste an Amazon or store link" style="flex:1"><button type="button" class="btn quiet sm" id="wPaste">Paste</button></span></label>
-    <p class="small" id="wOk" style="color:var(--ok);font-weight:600" ${isAmazon(w.url)?"":"hidden"}>Amazon link added. Family purchases help support the app.</p>
+    <p class="small" id="wOk" style="color:var(--ok);font-weight:600" ${isAmazon(w.url)?"":"hidden"}>Amazon link added.</p>
     <div class="grid2"><label class="f" for="wp">Price<input id="wp" name="price" maxlength="40" value="${esc(w.price)}" placeholder="$25–40"></label>
     <label class="row small" for="wk" style="font-weight:600;align-self:end;min-height:44px"><input id="wk" name="top" type="checkbox" style="width:20px;height:20px" ${w.top_pick?"checked":""}> Top pick</label></div>
     <label class="f" for="wn">Notes<input id="wn" name="note" maxlength="300" value="${esc(w.note)}" placeholder="Size, color, any version is fine…"></label>
     <button class="btn" type="submit">${isNew?"Add to list":"Save"}</button>
     ${!isNew?`<button type="button" class="link danger" id="wDel">Delete this idea</button>`:""}`,
   form=>{ const fd=new FormData(form); let url=fd.get("url").trim(); if(url&&!/^https?:\/\//i.test(url)) url="https://"+url;
+    const ai=amazonInfo(url); if(ai&&ai.asin) url=ai.clean;
     const row={title:fd.get("title").trim(),url,price:fd.get("price").trim(),note:fd.get("note").trim(),top_pick:!!fd.get("top")};
     if(isNew) return run(sb.from("wishes").insert({...row,person_id:pid,family_id:S.family.id}),"Added");
     return run(sb.from("wishes").update(row).eq("id",w.id),"Saved"); });
   const tIn=f.querySelector("#wt"), go=f.querySelector("#amzGo"), uIn=f.querySelector("#wu"), ok=f.querySelector("#wOk");
   const syncAmz=()=>{ const t=tIn.value.trim(); go.href=amazonSearch(t); go.textContent=t?`Search Amazon for "${t.length>28?t.slice(0,28)+"…":t}"`:"Search Amazon"; };
   tIn.addEventListener("input",syncAmz); syncAmz();
-  uIn.addEventListener("input",()=>{ ok.hidden=!isAmazon(uIn.value.trim().replace(/^(?!https?:\/\/)/i,"https://")); });
+  uIn.addEventListener("input",()=>{ const v=uIn.value.trim().replace(/^(?!https?:\/\/)/i,"https://"); ok.hidden=!isAmazon(v);
+    const info=amazonInfo(v); if(info){ if(info.title && !tIn.value.trim()){ tIn.value=info.title; syncAmz(); ok.textContent="Amazon link added. Name filled in from the link; shorten it if you like."; } else ok.textContent="Amazon link added."; } });
   f.querySelector("#wPaste").addEventListener("click",async()=>{ try{ const t=(await navigator.clipboard.readText()).trim(); const m=t.match(/https?:\/\/\S+/); uIn.value=m?m[0]:t; uIn.dispatchEvent(new Event("input")); }catch{ uIn.focus(); toast("Long-press the box and choose Paste"); } });
   f.querySelector("#wDel")?.addEventListener("click",async()=>{ if(await run(sb.from("wishes").delete().eq("id",w.id),"Deleted")) document.querySelectorAll(".modal").forEach(m=>m.remove()); });
 }
@@ -633,6 +700,7 @@ function render(){
   const r=route(); let html, tab=r.view;
   switch(r.view){
     case "person": html=viewPerson(r.id); tab="home"; break;
+    case "house": html=viewHouse(r.id); tab="home"; break;
     case "family": html=viewFamily(); break;
     case "check": html=viewCheck(); tab="family"; break;
     case "dates": html=viewDates(); break;
@@ -655,6 +723,7 @@ document.addEventListener("click", async e=>{
   if(d.editwish){ const w=S.wishes.find(x=>x.id===d.editwish); if(w) wishSheet(w.person_id,w); return; }
   if(d.editperson){ personSheet(S.people.find(x=>x.id===d.editperson)); return; }
   if(d.editsizes){ sizesSheet(S.people.find(x=>x.id===d.editsizes)); return; }
+  if(d.editaddr){ const h=households().find(x=>x.key===d.editaddr); if(h) addressSheet(h); return; }
   if(d.addkid){ personSheet(null, d.addkid); return; }
   if(d.linkme){ el.disabled=true; const {error}=await sb.rpc("link_me_to",{pid:d.linkme}); if(error){ el.disabled=false; showError(error); return; } toast("Welcome! That list is yours now."); await loadAll(); go("check"); return; }
   if(d.deldate){ e.stopPropagation(); await run(sb.from("dates").delete().eq("id",d.deldate),"Removed"); return; }
