@@ -22,12 +22,7 @@
   --display:"Young Serif",Georgia,serif; --body:"Figtree",system-ui,-apple-system,"Segoe UI",sans-serif;
   --shadow:0 8px 24px rgba(23,35,29,.10);
 }
-@media (prefers-color-scheme:dark){:root{
-  --bg:#0D1712; --surface:#15221B; --sunk:#101C16; --ink:#E9F0EB; --muted:#9DAEA4; --line:#26372D;
-  --pine:#6FBF94; --pine-ink:#0D1712; --pine-soft:#1C3328;
-  --berry:#F0788C; --berry-soft:#3A1B22; --gold:#E8B64A; --gold-soft:#352A12; --gold-ink:#F3D58E;
-  --ok:#6FCB94; --ok-soft:#173326;
-  --blue:#8DBDE6; --blue-soft:#18293A; --violet:#C3A8F2; --violet-soft:#271D3A; --shadow:0 8px 24px rgba(0,0,0,.45); color-scheme:dark}}
+:root{color-scheme:light}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 label.row{flex-wrap:nowrap;align-items:center}
@@ -93,9 +88,9 @@ button.item:hover,a.item:hover{background:var(--sunk)}
 .tabs a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 4px 10px;font:600 12px var(--body);color:var(--muted);text-decoration:none}
 .tabs a[aria-current="page"]{color:var(--pine)}
 .tabs svg{width:24px;height:24px}
-.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.cal{max-width:420px;width:100%;margin:0 auto;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
 .cal .dow{font-size:12px;font-weight:700;color:var(--muted);padding-bottom:2px}
-.day{aspect-ratio:1;border:0;border-radius:10px;background:none;color:var(--ink);font:600 15px var(--body);font-variant-numeric:tabular-nums;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:0}
+.day{height:40px;border:0;border-radius:10px;background:none;color:var(--ink);font:600 15px var(--body);font-variant-numeric:tabular-nums;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:0}
 .day.blank{visibility:hidden}
 .day.today{box-shadow:inset 0 0 0 2px var(--pine)}
 .day.has{background:var(--gold-soft);color:var(--gold-ink);cursor:pointer}
@@ -450,8 +445,8 @@ function viewDates(){
   return `<main class="app"><div class="row between"><h1>Dates</h1><button class="btn sm" data-act="addDate">+ Add date</button></div>
     <section class="card pad stack">
       <div class="row between"><button class="btn quiet sm" data-cal="-1" aria-label="Previous month">‹</button><h2>${esc(S.calCursor.toLocaleDateString(undefined,{month:"long",year:"numeric"}))}</h2><button class="btn quiet sm" data-cal="1" aria-label="Next month">›</button></div>
-      <div class="cal">${cells}</div>
       ${inMonth.length?`<div class="list">${inMonth.map(e=>`<div class="item" ${e.href?`data-go="${esc(e.href.slice(1))}" role="button" tabindex="0"`:""}><i style="width:10px;height:10px;border-radius:50%;background:${e.color};flex:none"></i><div class="grow"><h3>${esc(e.title)}</h3><span class="muted small">${esc(new Date(y,m,e.d).toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"}))}</span></div>${e.did?`<button class="link danger" data-deldate="${esc(e.did)}">Remove</button>`:""}</div>`).join("")}</div>`:`<p class="muted small">Nothing this month.</p>`}
+      <div class="cal">${cells}</div>
     </section>
     <section class="stack"><h2>Coming up</h2><div class="list">${up.map(e=>`<div class="item" ${e.pid?`data-go="person/${esc(e.pid)}" role="button" tabindex="0"`:""}><i style="width:10px;height:10px;border-radius:50%;background:${e.color};flex:none"></i><div class="grow"><h3>${esc(e.title)}</h3><span class="muted small">${fmt(e.dt)}${e.sub?" · "+esc(e.sub):""}</span></div><div style="text-align:right"><b style="font:400 22px var(--display)">${e.days}</b><div class="muted" style="font-size:12px">days</div></div></div>`).join("")}</div>
     <p class="muted small">Birthdays come from each person's profile. Tap Edit on a person to add theirs.</p></section>
